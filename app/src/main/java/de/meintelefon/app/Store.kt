@@ -1,0 +1,106 @@
+package de.meintelefon.app
+
+import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
+
+data class Alarm(val id: Int, val hour: Int, val minute: Int, val enabled: Boolean, val daily: Boolean)
+
+/** Kachel auf Seite 2, 3, …: eine App oder ein Kontakt. */
+data class PageTile(
+    val type: String, val label: String,
+    val pkg: String = "", val cls: String = "", val number: String = "",
+)
+
+/** Alle Einstellungen der App, gespeichert auf dem Handy. */
+object Store {
+    const val MAX_PAGES = 3
+    const val MAX_TILES = 6
+
+    private var scaleCache: Float? = null
+    private fun p(c: Context) = c.getSharedPreferences("einstellungen", Context.MODE_PRIVATE)
+
+    fun textScale(c: Context): Float =
+        scaleCache ?: p(c).getFloat("scale2", 1.3f).also { scaleCache = it }
+
+    fun setTextScale(c: Context, f: Float) {
+        scaleCache = f
+        p(c).edit().putFloat("scale2", f).apply()
+    }
+
+    fun showLabels(c: Context) = p(c).getBoolean("labels", true)
+    fun setShowLabels(c: Context, b: Boolean) = p(c).edit().putBoolean("labels", b).apply()
+
+    /** Sprache der Tastatur und des Diktats: "de" oder "tr". */
+    fun lang(c: Context) = p(c).getString("lang", "de") ?: "de"
+    fun setLang(c: Context, l: String) = p(c).edit().putString("lang", l).apply()
+
+    /** Diktat: Sprache automatisch erkennen (Deutsch oder Türkisch). */
+    fun autoLang(c: Context) = p(c).getBoolean("autoLang", false)
+    fun setAutoLang(c: Context, on: Boolean) = p(c).edit().putBoolean("autoLang", on).apply()
+
+    /** Zeitpunkt der Installation: ältere SMS gelten nicht als „neu“. */
+    fun installTime(c: Context): Long {
+        val t = p(c).getLong("install", 0)
+        if (t != 0L) return t
+        val now = System.currentTimeMillis()
+        p(c).edit().putLong("install", now).apply()
+        return now
+    }
+
+    fun seen(c: Context, thread: Long): Long = maxOf(p(c).getLong("seen_$thread", 0), installTime(c))
+    fun setSeen(c: Context, thread: Long, t: Long) = p(c).edit().putLong("seen_$thread", t).apply()
+
+    // ---------- Seiten ----------
+
+    fun pages(c: Context): MutableList<MutableList<PageTile>> {
+        val arr = JSONArray(p(c).getString("pages", "[]"))
+        return MutableList(arr.length()) { i ->
+            val page = arr.getJSONArray(i)
+            MutableList(page.length()) { j ->
+                val o = page.getJSONObject(j)
+                PageTile(
+                    o.getString("t"), o.optString("l"), o.optString("p"), o.optString("c"), o.optString("n")
+                )
+            }
+        }
+    }
+
+    fun savePages(c: Context, pages: List<List<PageTile>>) {
+        val arr = JSONArray()
+        pages.forEach { page ->
+            val pa = JSONArray()
+            page.forEach {
+                pa.put(
+                    JSONObject().put("t", it.type).put("l", it.label).put("p", it.pkg)
+                        .put("c", it.cls).put("n", it.number)
+                )
+            }
+            arr.put(pa)
+        }
+        p(c).edit().putString("pages", arr.toString()).apply()
+    }
+
+    // ---------- Wecker ----------
+
+    fun alarms(c: Context): MutableList<Alarm> {
+        val arr = JSONArray(p(c).getString("alarms", "[]"))
+        return MutableList(arr.length()) {
+            val o = arr.getJSONObject(it)
+            Alarm(o.getInt("id"), o.getInt("h"), o.getInt("m"), o.getBoolean("on"), o.getBoolean("daily"))
+        }
+    }
+
+    fun saveAlarms(c: Context, l: List<Alarm>) {
+        val arr = JSONArray()
+        l.forEach {
+            arr.put(
+                JSONObject().put("id", it.id).put("h", it.hour).put("m", it.minute)
+                    .put("on", it.enabled).put("daily", it.daily)
+            )
+        }
+        p(c).edit().putString("alarms", arr.toString()).apply()
+    }
+
+    fun newAlarmId(c: Context): Int = (alarms(c).maxOfOrNull { it.id } ?: 0) + 1
+}

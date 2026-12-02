@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Mein Telefon</string>
+    <string name="kb_name">Mein Telefon – Große Tastatur</string>
+    <string name="kb_de">Deutsch</string>
+    <string name="kb_tr">Türkçe</string>
+</resources>
