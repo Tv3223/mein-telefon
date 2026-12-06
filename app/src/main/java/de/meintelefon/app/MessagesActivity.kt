@@ -41,6 +41,27 @@ class MessagesActivity : BaseActivity() {
             }
         } catch (_: Exception) {
         }
+        // Chat-Nachrichten (RCS) stehen nicht im SMS-Speicher – sie werden aus der Benachrichtigung gezeigt
+        val recentBodies = map.values.take(50).map { it.body.trim() }.toSet()
+        val chats = NotifState.chats.filter { it.text.trim() !in recentBodies }
+        if (chats.isNotEmpty()) {
+            heading("Neu eingegangen")
+            chats.forEach { n ->
+                val card = Ui.card(this, C.BLUE)
+                card.addView(Ui.text(this, n.title, 26f, bold = true))
+                card.addView(Ui.text(this, n.text, 24f, C.TEXT).apply { maxLines = 4 })
+                card.addView(Ui.text(this, Phone.time(n.time) + " · Zum Öffnen tippen", 18f, C.MUTED))
+                card.setOnClickListener {
+                    try {
+                        n.open?.send()
+                    } catch (_: Exception) {
+                        Phone.toast(this, "Nachricht kann nicht geöffnet werden.")
+                    }
+                }
+                add(card)
+            }
+            heading("Alle SMS")
+        }
         if (map.isEmpty()) add(Ui.text(this, "Noch keine Nachrichten.", 22f))
         map.values.take(100).forEach { cv ->
             val card = Ui.card(this, if (cv.unread > 0) C.BLUE else C.CARD)

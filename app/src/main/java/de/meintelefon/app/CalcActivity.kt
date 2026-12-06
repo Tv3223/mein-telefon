@@ -25,7 +25,7 @@ class CalcActivity : BaseActivity() {
         super.onCreate(savedInstanceState)
         screen("Rechner", scroll = false)
 
-        exprView = Ui.text(this, "", 30f, C.MUTED).apply {
+        exprView = Ui.text(this, "", 32f, C.TEXT).apply {
             gravity = Gravity.END; maxLines = 2
         }
         resultView = Ui.text(this, "0", 60f, bold = true).apply {
@@ -57,10 +57,25 @@ class CalcActivity : BaseActivity() {
                     k in ops -> C.BLUE
                     else -> C.GREY
                 }
-                val b = Ui.button(this, k, color, 40f) { press(k) }
-                if (k == "=") {
-                    b.background = Ui.pressable(this, C.GREEN, filled = true)
+                val b = Ui.button(this, k, color, if (k == ",") 60f else 44f) {
+                    press(k)
+                }.apply {
+                    minHeight = 0
+                    includeFontPadding = false
+                    setPadding(0, 0, 0, 0)
+                    isHapticFeedbackEnabled = true
+                    setOnTouchListener { v, e ->
+                        if (e.action == android.view.MotionEvent.ACTION_DOWN) v.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
+                        false
+                    }
+                }
+                if (color != C.GREY) {
+                    // Rechenzeichen, C, Löschen und = farbig gefüllt mit schwarzem Zeichen: starker Kontrast
+                    b.background = Ui.pressable(this, color, filled = true)
                     b.setTextColor(android.graphics.Color.BLACK)
+                } else {
+                    // Ziffern: weiße Zahl auf dunklem Grund mit weißem Rand
+                    b.background = Ui.pressable(this, C.TEXT)
                 }
                 r.addView(b, Ui.lp(0, MATCH, w, dp(4)))
             }

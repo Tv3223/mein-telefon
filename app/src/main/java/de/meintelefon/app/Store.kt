@@ -61,6 +61,17 @@ object Store {
     fun alarmApp(c: Context) = p(c).getString("alarmApp", "") ?: ""
     fun setAlarmApp(c: Context, v: String) = p(c).edit().putString("alarmApp", v).apply()
 
+    // ---------- Zuletzt benutzte Apps ----------
+
+    /** Neueste zuerst, als "paket/klasse". */
+    fun recentApps(c: Context): List<String> =
+        (p(c).getString("recent", "") ?: "").split("\n").filter { it.contains("/") }
+
+    fun addRecentApp(c: Context, pkg: String, cls: String) {
+        val l = listOf("$pkg/$cls") + recentApps(c).filter { it != "$pkg/$cls" }
+        p(c).edit().putString("recent", l.take(4).joinToString("\n")).apply()
+    }
+
     // ---------- Startseite (Seite 1) ----------
 
     /** Eingebaute Funktionen, die auf eine Kachel gelegt werden können: Schlüssel → Name. */

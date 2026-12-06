@@ -81,6 +81,7 @@ class MainActivity : BaseActivity() {
         batteryIntent = registerReceiver(batteryReceiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         NotifState.listener = notifListener
         Lock.start(this)
+        rebindListener()
         build()
         val before = Updater.available(this)
         Updater.check(this) { r, _ -> if (r != null && before == null && !isFinishing) build() }
@@ -94,6 +95,33 @@ class MainActivity : BaseActivity() {
         anims.forEach { it.cancel() }
         anims.clear()
         super.onPause()
+    }
+
+    /**
+     * Nach einem Update (oder wenn MIUI die App beendet hat) verbindet Android den Benachrichtigungs-Dienst
+     * oft nicht von selbst neu – dann blinkt nichts mehr. Darum hier anstoßen.
+     */
+    private fun rebindListener() {
+        if (NotifState.connected) return
+        val cn = ComponentName(this, NotifListener::class.java)
+        val nm = getSystemService(android.app.NotificationManager::class.java)
+        if (!nm.isNotificationListenerAccessGranted(cn)) return
+        try {
+            android.service.notification.NotificationListenerService.requestRebind(cn)
+        } catch (_: Exception) {
+        }
+        // Hilft das nicht (z. B. bei MIUI): Dienst kurz aus- und wieder einschalten, dann verbindet Android ihn neu.
+        ticker.postDelayed({
+            if (NotifState.connected) return@postDelayed
+            try {
+                val pm = packageManager
+                pm.setComponentEnabledSetting(cn, android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                    android.content.pm.PackageManager.DONT_KILL_APP)
+                pm.setComponentEnabledSetting(cn, android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+                    android.content.pm.PackageManager.DONT_KILL_APP)
+            } catch (_: Exception) {
+            }
+        }, 3000)
     }
 
     /** Home-Taste auf der Startseite: zurück zu Seite 1. */
@@ -307,6 +335,7 @@ class MainActivity : BaseActivity() {
         open(AlarmsActivity::class.java)
     }
     private fun launch(t: PageTile) {
+        Store.addRecentApp(this, t.pkg, t.cls)
         try {
             startActivity(
                 Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)

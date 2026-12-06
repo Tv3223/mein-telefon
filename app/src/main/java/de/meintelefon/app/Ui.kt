@@ -278,7 +278,12 @@ abstract class BaseActivity : Activity() {
                 setPadding(m, m, m, m)
             }
             head.addView(Ui.button(this, "‹ Zurück", C.GREY, 22f) { finish() }, Ui.lp(WRAP, WRAP, 0f, m))
-            head.addView(Ui.text(this, title, 26f, bold = true).apply { maxLines = 2 }, Ui.lp(0, WRAP, 1f, m))
+            // Lange Wörter (z. B. „Nachrichten“) nie mitten im Wort umbrechen: Schrift wird stattdessen kleiner
+            val words = title.split(" ").size
+            head.addView(Ui.text(this, title, 26f, bold = true).apply {
+                maxLines = words.coerceAtMost(2)
+                setAutoSizeTextTypeUniformWithConfiguration(14, (26 * Store.textScale(context)).toInt(), 1, android.util.TypedValue.COMPLEX_UNIT_SP)
+            }, Ui.lp(0, dp(if (words > 1) 96 else 60), 1f, m))
             if (action != null) {
                 head.addView(Ui.button(this, action.first, actionColor, 22f, action.second), Ui.lp(WRAP, WRAP, 0f, m))
             }
