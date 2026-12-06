@@ -184,7 +184,7 @@ class GalleryActivity : BaseActivity() {
 class PhotoActivity : BaseActivity() {
     private var items: List<Photos.Item> = emptyList()
     private var pos = 0
-    private var image: ImageView? = null
+    private var image: ZoomImageView? = null
     private var video: VideoView? = null
     private var playBtn: TextView? = null
     private val h = Handler(Looper.getMainLooper())
@@ -216,13 +216,6 @@ class PhotoActivity : BaseActivity() {
                 if (item.video) { togglePlay(); return true }
                 return false
             }
-            override fun onDoubleTap(e: MotionEvent): Boolean {
-                val iv = image ?: return false
-                zoomed = !zoomed
-                iv.pivotX = e.x; iv.pivotY = e.y
-                iv.animate().scaleX(if (zoomed) 2.5f else 1f).scaleY(if (zoomed) 2.5f else 1f).setDuration(200).start()
-                return true
-            }
             override fun onFling(e1: MotionEvent?, e2: MotionEvent, vx: Float, vy: Float): Boolean {
                 if (zoomed || e1 == null) return false
                 val dx = e2.x - e1.x
@@ -242,16 +235,16 @@ class PhotoActivity : BaseActivity() {
             video = vv
             stage.addView(vv, FrameLayout.LayoutParams(MATCH, MATCH, Gravity.CENTER))
         } else {
-            val iv = ImageView(this).apply { scaleType = ImageView.ScaleType.FIT_CENTER }
+            val iv = ZoomImageView(this).apply { onSwipe = { go(it) } }
             image = iv
             stage.addView(iv, FrameLayout.LayoutParams(MATCH, MATCH))
         }
-        // Durchsichtige Fläche darüber fängt Tippen und Wischen ab
-        stage.addView(View(this).apply { setOnTouchListener { _, e -> gestures.onTouchEvent(e) } },
+        // Video: durchsichtige Fläche darüber fängt Tippen und Wischen ab
+        if (item.video) stage.addView(View(this).apply { setOnTouchListener { _, e -> gestures.onTouchEvent(e) } },
             FrameLayout.LayoutParams(MATCH, MATCH))
         body.addView(stage, Ui.lp(MATCH, 0, 1f))
 
-        if (!item.video) add(Ui.text(this, "Doppelt tippen = vergrößern", 18f, C.MUTED).apply { gravity = Gravity.CENTER })
+        if (!item.video) add(Ui.text(this, "Mit zwei Fingern vergrößern · Wischen = nächstes", 18f, C.MUTED).apply { gravity = Gravity.CENTER })
 
         val nav = Ui.row(this)
         nav.addView(Ui.tile(this, R.drawable.ic_arrow_left, "Zurück", C.TEAL, labelSp = 22f) { go(-1) }.view, Ui.lp(0, MATCH, 1f, dp(4)))
@@ -319,5 +312,118 @@ class PhotoActivity : BaseActivity() {
                 if (bmp != null) image?.setImageBitmap(bmp) else Phone.toast(this, "Foto kann nicht angezeigt werden.")
             }
         }
+    }
+}
+
+/**
+ * Foto-Ansicht wie in einer normalen Galerie:
+ * mit zwei Fingern vergrößern, mit einem Finger verschieben, doppelt tippen = vergrößern/zurück,
+ * wischen (wenn nicht vergrößert) = nächstes/voriges Foto.
+ */
+class ZoomImageView(c: Context) : ImageView(c) {
+    var onSwipe: ((Int) -> Unit)? = null
+    private val m = android.graphics.Matrix()
+    private var base = 1f          // Faktor für „ganzes Bild sichtbar“
+    private val maxZoom = 5f
+    private val rect = android.graphics.RectF()
+
+    private val scale get() = FloatArray(9).also { m.getValues(it) }[android.graphics.Matrix.MSCALE_X] / base
+
+    init {
+        scaleType = ScaleType.MATRIX
+    }
+
+    override fun setImageBitmap(bm: Bitmap?) {
+        val keep = drawable != null && bm != null && drawable.intrinsicWidth > 0 &&
+            abs(drawable.intrinsicWidth.toFloat() / drawable.intrinsicHeight - bm.width.toFloat() / bm.height) < 0.01f && scale > 1.01f
+        val old = if (keep) android.graphics.Matrix(m) else null
+        val oldW = drawable?.intrinsicWidth ?: 0
+        super.setImageBitmap(bm)
+        if (old != null && bm != null && oldW > 0) {
+            // Schärferes Bild nachgeladen, während vergrößert: Ausschnitt beibehalten
+            val f = oldW.toFloat() / bm.width
+            m.set(old); m.preScale(f, f); base *= f
+            imageMatrix = m
+        } else fit()
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
+        super.onSizeChanged(w, h, ow, oh)
+        fit()
+    }
+
+    /** Ganzes Bild zentriert einpassen. */
+    private fun fit() {
+        val d = drawable ?: return
+        if (width == 0 || d.intrinsicWidth <= 0) return
+        base = minOf(width.toFloat() / d.intrinsicWidth, height.toFloat() / d.intrinsicHeight)
+        m.reset()
+        m.postScale(base, base)
+        m.postTranslate((width - d.intrinsicWidth * base) / 2, (height - d.intrinsicHeight * base) / 2)
+        imageMatrix = m
+    }
+
+    /** Bild nie aus dem Bildschirm schieben; kleiner als der Bildschirm = mittig. */
+    private fun clamp() {
+        val d = drawable ?: return
+        rect.set(0f, 0f, d.intrinsicWidth.toFloat(), d.intrinsicHeight.toFloat())
+        m.mapRect(rect)
+        val dx = when {
+            rect.width() <= width -> (width - rect.width()) / 2 - rect.left
+            rect.left > 0 -> -rect.left
+            rect.right < width -> width - rect.right
+            else -> 0f
+        }
+        val dy = when {
+            rect.height() <= height -> (height - rect.height()) / 2 - rect.top
+            rect.top > 0 -> -rect.top
+            rect.bottom < height -> height - rect.bottom
+            else -> 0f
+        }
+        m.postTranslate(dx, dy)
+        imageMatrix = m
+    }
+
+    private fun zoomBy(f: Float, px: Float, py: Float) {
+        val target = (scale * f).coerceIn(1f, maxZoom)
+        val real = target / scale
+        m.postScale(real, real, px, py)
+        clamp()
+    }
+
+    private val scaler = android.view.ScaleGestureDetector(c, object : android.view.ScaleGestureDetector.SimpleOnScaleGestureListener() {
+        override fun onScale(d: android.view.ScaleGestureDetector): Boolean {
+            zoomBy(d.scaleFactor, d.focusX, d.focusY); return true
+        }
+    })
+
+    private val gestures = GestureDetector(c, object : GestureDetector.SimpleOnGestureListener() {
+        override fun onDown(e: MotionEvent) = true
+        override fun onScroll(e1: MotionEvent?, e2: MotionEvent, dx: Float, dy: Float): Boolean {
+            if (scale <= 1.01f || scaler.isInProgress) return false
+            m.postTranslate(-dx, -dy); clamp(); return true
+        }
+        override fun onDoubleTap(e: MotionEvent): Boolean {
+            if (scale > 1.01f) fit() else zoomBy(2.5f, e.x, e.y)
+            return true
+        }
+        override fun onFling(e1: MotionEvent?, e2: MotionEvent, vx: Float, vy: Float): Boolean {
+            if (scale > 1.01f || e1 == null || e2.pointerCount > 1) return false
+            val dx = e2.x - e1.x
+            if (abs(dx) > width / 6f && abs(dx) > abs(e2.y - e1.y)) { onSwipe?.invoke(if (dx < 0) 1 else -1); return true }
+            return false
+        }
+    })
+
+    private var multi = false
+
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(e: MotionEvent): Boolean {
+        if (e.actionMasked == MotionEvent.ACTION_DOWN) multi = false
+        if (e.pointerCount > 1) multi = true
+        scaler.onTouchEvent(e)
+        // Nach dem Zoomen mit zwei Fingern kein versehentliches Wischen zum nächsten Foto
+        if (!multi || e.actionMasked != MotionEvent.ACTION_UP) gestures.onTouchEvent(e)
+        return true
     }
 }
