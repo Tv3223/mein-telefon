@@ -9,6 +9,10 @@
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <!-- Kontakte -->
     <uses-permission android:name="android.permission.READ_CONTACTS" />
+    <!-- Fotos (eigene Galerie) -->
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
     <!-- SMS -->
     <uses-permission android:name="android.permission.READ_SMS" />
     <uses-permission android:name="android.permission.RECEIVE_SMS" />
@@ -112,7 +116,8 @@
         <activity android:name=".PhoneHubActivity" android:exported="false" />
         <activity android:name=".ContactEditActivity" android:exported="false" android:windowSoftInputMode="adjustResize|stateVisible" />
         <activity android:name=".AlarmsActivity" android:exported="false" />
-        <activity android:name=".AlarmEditActivity" android:exported="false" />
+        <activity android:name=".GalleryActivity" android:exported="false" />
+        <activity android:name=".PhotoActivity" android:exported="false" />
         <activity android:name=".SettingsActivity" android:exported="false" />
         <activity android:name=".PageEditActivity" android:exported="false" />
         <activity android:name=".AppsActivity" android:exported="false" />

@@ -23,6 +23,19 @@ class AppsActivity : BaseActivity() {
         val pick = intent.getBooleanExtra("pick", false)
         screen(if (pick) "App auswählen" else "Apps")
 
+        // Suchleiste: Liste filtert sich beim Tippen
+        val entries = mutableListOf<Pair<String, android.view.View>>()
+        val search = Ui.input(this, "🔍 App suchen …")
+        search.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun afterTextChanged(s: android.text.Editable?) {
+                val q = s.toString().trim().lowercase()
+                entries.forEach { (name, v) -> v.visibility = if (q.isEmpty() || name.contains(q)) android.view.View.VISIBLE else android.view.View.GONE }
+            }
+        })
+        add(search)
+
         // Eigene große Apps zuerst
         BUILT_IN.forEach { (label, icon, cls) ->
             val color = if (icon == R.drawable.ic_weather) C.BLUE else C.ORANGE
@@ -32,6 +45,7 @@ class AppsActivity : BaseActivity() {
                     finish()
                 } else startActivity(Intent(this, cls))
             })
+            entries += label.lowercase() to body.getChildAt(body.childCount - 1)
         }
         val pm = packageManager
         @Suppress("DEPRECATION")
@@ -65,6 +79,7 @@ class AppsActivity : BaseActivity() {
                 )
             }
             add(card)
+            entries += ri.loadLabel(pm).toString().lowercase() to card
         }
     }
 }

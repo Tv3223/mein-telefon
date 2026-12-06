@@ -145,7 +145,7 @@ object Setup {
         Manifest.permission.RECEIVE_SMS,
         Manifest.permission.SEND_SMS,
         Manifest.permission.RECORD_AUDIO,
-    ) + (if (android.os.Build.VERSION.SDK_INT >= 33) arrayOf(Manifest.permission.POST_NOTIFICATIONS) else emptyArray())
+    ) + Photos.PERMS + (if (android.os.Build.VERSION.SDK_INT >= 33) arrayOf(Manifest.permission.POST_NOTIFICATIONS) else emptyArray())
 
     fun missing(c: Context) = PERMS.filter { !Phone.has(c, it) }
     fun hasRole(c: Context, role: String) = c.getSystemService(RoleManager::class.java).isRoleHeld(role)

@@ -45,7 +45,8 @@ class BigKeyboard : InputMethodService() {
     private val rebuild = Runnable { render(force = false) }
 
     private val lang get() = Store.lang(this)
-    private val auto get() = Store.autoLang(this)
+    // Automatische Erkennung DE/TR funktionierte im Test nicht (lieferte Englisch) – daher aus.
+    private val auto get() = false
     private val locale get() = if (lang == "tr") Locale.forLanguageTag("tr-TR") else Locale.GERMANY
 
     /** Sprache, die beim Diktat zuletzt erkannt wurde ("de" / "tr"). */
@@ -123,9 +124,8 @@ class BigKeyboard : InputMethodService() {
         // Reihenfolge: DE → TR → AUTO (erkennt beides) → DE
         bar.addView(key(if (auto) "AUTO" else if (lang == "tr") "TR" else "DE", if (auto) C.PURPLE else C.BLUE, 30f, filled = true) {
             when {
-                auto -> { Store.setAutoLang(this, false); Store.setLang(this, "de") }
                 lang == "de" -> Store.setLang(this, "tr")
-                else -> Store.setAutoLang(this, true)
+                else -> Store.setLang(this, "de")
             }
             stopListening()
             refresh()

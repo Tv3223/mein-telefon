@@ -158,10 +158,18 @@ object Weather {
         else -> "🌡️"
     }
 
+    /** Nur die Temperatur, z. B. „-2°“ – für die enge obere Leiste. */
+    fun temp(c: Context): String? {
+        val n = cached(c) ?: return null
+        if (System.currentTimeMillis() - n.time > 6 * 3600_000L) return null
+        return "${Math.round(n.temp)}°"
+    }
+
     fun text(c: Context): String? {
         val n = cached(c) ?: return null
         if (System.currentTimeMillis() - n.time > 6 * 3600_000L) return null
-        return "${symbol(n.code)} ${Math.round(n.temp)}°"
+        // Temperatur zuerst: sie ist das Wichtigste und darf nie abgeschnitten werden
+        return "${Math.round(n.temp)}° ${symbol(n.code)}"
     }
 }
 

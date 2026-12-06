@@ -78,7 +78,27 @@ class SettingsActivity : BaseActivity() {
 
         heading("Startseite")
         val pages = Store.pages(this)
-        add(Ui.button(this, "Weitere Seiten einrichten (${pages.size})", C.TEAL, 22f) { open(PageEditActivity::class.java) })
+        add(Ui.button(this, "Kacheln belegen und Seiten einrichten (${pages.size + 1})", C.TEAL, 22f) { open(PageEditActivity::class.java) })
+        val filled = Store.filled(this)
+        add(Ui.button(this, if (filled) "Kacheln: farbig gefüllt (starker Kontrast)" else "Kacheln: nur farbiger Rand", if (filled) C.BLUE else C.GREY, 22f) {
+            Store.setFilled(this, !filled); build()
+        })
+
+        heading("Wecker-App")
+        val alarmApp = Store.alarmApp(this)
+        val alarmName = if (alarmApp.isEmpty()) "Eigener Wecker" else try {
+            val (pkg, cls) = alarmApp.split("/", limit = 2)
+            packageManager.getActivityInfo(ComponentName(pkg, cls), 0).loadLabel(packageManager).toString()
+        } catch (_: Exception) {
+            "Nicht mehr installiert"
+        }
+        add(Ui.text(this, "Uhr oben und Wecker-Kachel öffnen: $alarmName", 22f))
+        add(Ui.button(this, "Andere Wecker-App wählen (z. B. BIG Alarm)", C.BLUE, 20f) {
+            startActivityForResult(Intent(this, AppsActivity::class.java).putExtra("pick", true), 5)
+        })
+        if (alarmApp.isNotEmpty()) add(Ui.button(this, "Wieder eigenen Wecker benutzen", C.GREY, 20f) {
+            Store.setAlarmApp(this, ""); build()
+        })
         val labels = Store.showLabels(this)
         add(Ui.button(this, if (labels) "Text unter den Bildern: AN" else "Text unter den Bildern: AUS", if (labels) C.BLUE else C.GREY, 22f) {
             Store.setShowLabels(this, !labels); build()
@@ -162,7 +182,7 @@ class SettingsActivity : BaseActivity() {
 
         heading("Sonstiges")
         add(Ui.button(this, "Android-Einstellungen öffnen", C.GREY, 22f) { startActivity(Intent(Settings.ACTION_SETTINGS)) })
-        add(Ui.text(this, "Mein Telefon 1.1", 18f, C.MUTED))
+        add(Ui.text(this, "Mein Telefon ${ver.versionName}", 18f, C.MUTED))
     }
 
     private fun roleButton(role: String, label: String) {
@@ -196,6 +216,14 @@ class SettingsActivity : BaseActivity() {
     @Deprecated("Activity API")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 5) {
+            if (resultCode == RESULT_OK && data != null) {
+                val pkg = data.getStringExtra("pkg") ?: return
+                val cls = data.getStringExtra("cls") ?: return
+                Store.setAlarmApp(this, if (pkg == packageName) "" else "$pkg/$cls")
+            }
+            return
+        }
         val role = requestedRole ?: return
         if (requestCode == 2 && !Setup.hasRole(this, role)) fallback(role)
     }

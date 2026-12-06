@@ -1,127 +1,215 @@
 package de.meintelefon.app
 
 import android.content.Intent
+import android.graphics.Color
 import android.graphics.Typeface
+import android.media.RingtoneManager
+import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.util.TypedValue
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
+import android.view.MotionEvent
+import android.view.View
+import android.widget.LinearLayout
+import android.widget.TextView
 
 /**
- * Wecker-Übersicht: jeder Wecker als große Karte mit riesiger Uhrzeit
- * und einem eindeutigen AN/AUS-Schalter.
+ * Wecker – eine einzige Seite, auf der man ihn direkt stellt (wie ein normaler Wecker):
+ * oben, ob er an ist und wann er klingelt; darunter Stunde und Minute mit großen Pfeilen;
+ * unten „Jeden Tag / Nur einmal“ und ein großer AN/AUS-Schalter.
+ * Jede Änderung gilt sofort – es gibt kein „Speichern“.
  */
 class AlarmsActivity : BaseActivity() {
-    override fun onResume() {
-        super.onResume()
-        build()
-    }
-
-    private fun build() {
-        screen("Wecker")
-        val alarms = Store.alarms(this).sortedBy { it.hour * 60 + it.minute }
-
-        if (alarms.isEmpty()) {
-            add(Ui.text(this, "Es ist noch kein Wecker gestellt.", 26f).apply { gravity = Gravity.CENTER })
-        }
-
-        alarms.forEach { a ->
-            val card = Ui.card(this, if (a.enabled) C.PURPLE else C.CARD)
-            val r = Ui.row(this).apply { gravity = Gravity.CENTER_VERTICAL }
-            r.addView(Ui.text(this, Alarms.fmt(a), 60f, if (a.enabled) C.TEXT else 0xFF8A8A8A.toInt(), bold = true).apply {
-                includeFontPadding = false
-            }, Ui.lp(0, WRAP, 1f))
-            // AN = grüne Fläche, AUS = grauer Rand – auf einen Blick erkennbar
-            r.addView(
-                Ui.tile(this, R.drawable.ic_alarm, if (a.enabled) "AN" else "AUS", if (a.enabled) C.GREEN else C.GREY,
-                    labelSp = 26f, filled = a.enabled) {
-                    val now = a.copy(enabled = !a.enabled)
-                    Alarms.put(this, now)
-                    if (now.enabled) Phone.toast(this, "Wecker klingelt ${Alarms.whenText(now)} um ${Alarms.fmt(now)} Uhr.")
-                    build()
-                }.view, Ui.lp(dp(130), dp(120))
-            )
-            card.addView(r, Ui.lp())
-            val info = if (!a.enabled) "Ausgeschaltet"
-            else (if (a.daily) "Jeden Tag" else "Nur einmal") + " · klingelt " + Alarms.whenText(a)
-            card.addView(Ui.text(this, info, 22f, C.MUTED))
-            card.setOnClickListener { startActivity(Intent(this, AlarmEditActivity::class.java).putExtra("id", a.id)) }
-            add(card)
-        }
-
-        add(Ui.iconButton(this, R.drawable.ic_alarm, "Neuen Wecker stellen", C.PURPLE, 26f) {
-            open(AlarmEditActivity::class.java)
-        }.apply { minimumHeight = dp(110) })
-        if (alarms.isNotEmpty()) add(Ui.text(this, "Zum Ändern auf einen Wecker tippen.", 18f, C.MUTED))
-    }
-}
-
-/**
- * Wecker stellen: Stunde und Minute mit großen Pfeilen hoch/runter,
- * darunter „Jeden Tag“ oder „Nur einmal“.
- */
-class AlarmEditActivity : BaseActivity() {
-    private var hour = 7
-    private var minute = 0
-    private var daily = true
-    private var existing: Alarm? = null
+    private lateinit var alarm: Alarm
+    private lateinit var hourText: TextView
+    private lateinit var minuteText: TextView
+    private lateinit var status: TextView
+    private lateinit var statusCard: LinearLayout
+    private val h = Handler(Looper.getMainLooper())
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        existing = Store.alarms(this).firstOrNull { it.id == intent.getIntExtra("id", -1) }
-        existing?.let { hour = it.hour; minute = it.minute; daily = it.daily }
+        alarm = loadSingle()
         build()
     }
 
+    override fun onDestroy() {
+        h.removeCallbacksAndMessages(null)
+        super.onDestroy()
+    }
+
+    /** Es gibt nur noch einen Wecker. Ältere zusätzliche Wecker werden entfernt. */
+    private fun loadSingle(): Alarm {
+        val all = Store.alarms(this).sortedByDescending { it.enabled }
+        val keep = all.firstOrNull() ?: Alarm(1, 7, 0, false, true)
+        all.drop(1).forEach { Alarms.delete(this, it.id) }
+        if (all.isEmpty()) Store.saveAlarms(this, listOf(keep))
+        return keep
+    }
+
+    private fun save(a: Alarm) {
+        alarm = a
+        Alarms.put(this, a)
+    }
+
     private fun build() {
-        val ex = existing
-        screen(if (ex == null) "Neuer Wecker" else "Wecker ändern")
+        screen("Wecker", scroll = false)
 
-        // Uhr: zwei Spalten mit ▲ Zahl ▼
-        val clock = Ui.row(this).apply { gravity = Gravity.CENTER_VERTICAL }
-        clock.addView(column(String.format("%02d", hour), "Stunde",
-            up = { hour = (hour + 1) % 24 }, down = { hour = (hour + 23) % 24 }), Ui.lp(0, WRAP, 1f))
-        clock.addView(Ui.text(this, ":", 70f, bold = true).apply { gravity = Gravity.CENTER }, Ui.lp(WRAP, WRAP))
-        clock.addView(column(String.format("%02d", minute), "Minute",
-            up = { minute = (minute + 5) % 60 }, down = { minute = (minute + 55) % 60 }), Ui.lp(0, WRAP, 1f))
-        add(clock)
-        add(Ui.text(this, "Minuten springen in 5er-Schritten.", 18f, C.MUTED).apply { gravity = Gravity.CENTER })
+        // 1. Zustand: AN (grün) oder AUS (grau)
+        statusCard = Ui.card(this, C.CARD)
+        status = Ui.text(this, "", 26f, bold = true).apply { gravity = Gravity.CENTER }
+        statusCard.addView(status, Ui.lp())
+        add(statusCard)
 
-        // Wiederholen: zwei große Auswahlknöpfe
+        // 2. Uhrzeit mit Pfeilen – nimmt den meisten Platz ein
+        val clock = Ui.row(this)
+        hourText = number()
+        minuteText = number()
+        clock.addView(column(hourText, "Stunde",
+            up = { save(alarm.copy(hour = (alarm.hour + 1) % 24, enabled = true)) },
+            down = { save(alarm.copy(hour = (alarm.hour + 23) % 24, enabled = true)) }), Ui.lp(0, MATCH, 1f, dp(4)))
+        clock.addView(Ui.text(this, ":", 70f, bold = true).apply { gravity = Gravity.CENTER }, Ui.lp(WRAP, MATCH))
+        clock.addView(column(minuteText, "Minute",
+            up = { save(alarm.copy(minute = (alarm.minute + 1) % 60, enabled = true)) },
+            down = { save(alarm.copy(minute = (alarm.minute + 59) % 60, enabled = true)) }), Ui.lp(0, MATCH, 1f, dp(4)))
+        body.addView(clock, Ui.lp(MATCH, 0, 1f, dp(6)))
+        add(Ui.text(this, "Pfeil gedrückt halten = schneller", 18f, C.MUTED).apply { gravity = Gravity.CENTER })
+
+        // 3. Wiederholen
         val rep = Ui.row(this)
-        rep.addView(Ui.button(this, "Jeden Tag", if (daily) C.BLUE else C.GREY, 24f) { daily = true; build() }.apply {
-            if (daily) background = Ui.pressable(this@AlarmEditActivity, C.BLUE, filled = true)
-            if (daily) setTextColor(android.graphics.Color.BLACK)
-        }, Ui.lp(0, WRAP, 1f, dp(4)))
-        rep.addView(Ui.button(this, "Nur einmal", if (!daily) C.BLUE else C.GREY, 24f) { daily = false; build() }.apply {
-            if (!daily) background = Ui.pressable(this@AlarmEditActivity, C.BLUE, filled = true)
-            if (!daily) setTextColor(android.graphics.Color.BLACK)
-        }, Ui.lp(0, WRAP, 1f, dp(4)))
-        body.addView(rep, Ui.lp().apply { topMargin = dp(12) })
+        rep.addView(choice("Jeden Tag", alarm.daily, C.BLUE) { save(alarm.copy(daily = true)) }, Ui.lp(0, MATCH, 1f, dp(4)))
+        rep.addView(choice("Nur einmal", !alarm.daily, C.BLUE) { save(alarm.copy(daily = false)) }, Ui.lp(0, MATCH, 1f, dp(4)))
+        body.addView(rep, Ui.lp(MATCH, dp(96), 0f, dp(2)))
 
-        add(Ui.tile(this, R.drawable.ic_check, "Speichern", C.GREEN, labelSp = 30f, filled = true) {
-            val a = Alarm(ex?.id ?: Store.newAlarmId(this), hour, minute, true, daily)
-            Alarms.put(this, a)
-            Phone.toast(this, "Wecker klingelt ${Alarms.whenText(a)} um ${Alarms.fmt(a)} Uhr.")
-            finish()
-        }.view, dp(150))
+        // 4. Großer Schalter AN / AUS
+        val sw = Ui.row(this)
+        sw.addView(choice("🔔 AN", alarm.enabled, C.GREEN) { save(alarm.copy(enabled = true)) }, Ui.lp(0, MATCH, 1f, dp(4)))
+        sw.addView(choice("AUS", !alarm.enabled, C.RED) { save(alarm.copy(enabled = false)) }, Ui.lp(0, MATCH, 1f, dp(4)))
+        body.addView(sw, Ui.lp(MATCH, dp(120), 0f, dp(2)))
 
-        if (ex != null) {
-            add(Ui.button(this, "Wecker löschen", C.RED, 24f) {
-                Alarms.delete(this, ex.id); finish()
-            })
+        // 5. Ton (eher für den Helfer)
+        add(Ui.button(this, "Ton: ${soundName()}", C.GREY, 20f) { pickSound() }.apply { minHeight = dp(70) })
+
+        refresh()
+    }
+
+    /** Anzeige auf den aktuellen Stand bringen, ohne die Seite neu aufzubauen. */
+    private fun refresh() {
+        hourText.text = String.format("%02d", alarm.hour)
+        minuteText.text = String.format("%02d", alarm.minute)
+        if (alarm.enabled) {
+            status.text = "Wecker ist AN\nklingelt ${Alarms.whenText(alarm)} um ${Alarms.fmt(alarm)} Uhr"
+            status.setTextColor(Color.BLACK)
+            statusCard.background = Ui.pressable(this, C.GREEN, filled = true)
+        } else {
+            status.text = "Wecker ist AUS"
+            status.setTextColor(C.TEXT)
+            statusCard.background = Ui.pressable(this, C.GREY)
+        }
+        choices.forEach { it() }
+    }
+
+    private fun number() = TextView(this).apply {
+        setTextColor(C.TEXT)
+        typeface = Typeface.DEFAULT_BOLD
+        gravity = Gravity.CENTER
+        maxLines = 1
+        includeFontPadding = false
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 110f)
+        setAutoSizeTextTypeUniformWithConfiguration(40, 160, 2, TypedValue.COMPLEX_UNIT_SP)
+    }
+
+    private fun column(value: TextView, label: String, up: () -> Unit, down: () -> Unit) = Ui.col(this).apply {
+        addView(arrow(R.drawable.ic_arrow_up, up), Ui.lp(MATCH, 0, 1f, dp(3)))
+        addView(value, Ui.lp(MATCH, 0, 1.1f))
+        addView(arrow(R.drawable.ic_arrow_down, down), Ui.lp(MATCH, 0, 1f, dp(3)))
+        addView(Ui.text(this@AlarmsActivity, label, 18f, C.MUTED).apply { gravity = Gravity.CENTER }, Ui.lp())
+    }
+
+    /** Pfeil: antippen = 1 Schritt, gedrückt halten = läuft weiter. */
+    private fun arrow(icon: Int, step: () -> Unit): View {
+        val v = Ui.tile(this, icon, "", C.GREY, showLabel = false) {}.view
+        val repeat = object : Runnable {
+            override fun run() {
+                step(); refresh(); h.postDelayed(this, 110)
+            }
+        }
+        v.setOnTouchListener { view, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    view.isPressed = true
+                    view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                    step(); refresh()
+                    h.postDelayed(repeat, 450)
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    view.isPressed = false
+                    h.removeCallbacks(repeat)
+                }
+            }
+            true
+        }
+        return v
+    }
+
+    /** Auswahlknopf: ausgewählt = farbig gefüllt mit schwarzer Schrift. */
+    private val choices = mutableListOf<() -> Unit>()
+
+    private fun choice(label: String, selectedNow: Boolean, color: Int, onClick: () -> Unit): TextView {
+        lateinit var b: TextView
+        val isSelected: () -> Boolean = when (label) {
+            "Jeden Tag" -> { { alarm.daily } }
+            "Nur einmal" -> { { !alarm.daily } }
+            "🔔 AN" -> { { alarm.enabled } }
+            else -> { { !alarm.enabled } }
+        }
+        b = Ui.button(this, label, color, 28f) { onClick(); refresh() }.apply { minHeight = 0 }
+        val paint = {
+            val sel = isSelected()
+            b.background = Ui.pressable(this, if (sel) color else C.GREY, filled = sel)
+            b.setTextColor(if (sel) Color.BLACK else C.TEXT)
+        }
+        choices += paint
+        paint()
+        return b
+    }
+
+    // ---------- Ton ----------
+
+    private fun soundUri(): Uri? = Store.alarmSound(this)?.let { Uri.parse(it) }
+        ?: RingtoneManager.getActualDefaultRingtoneUri(this, RingtoneManager.TYPE_ALARM)
+
+    private fun soundName(): String = try {
+        soundUri()?.let { RingtoneManager.getRingtone(this, it)?.getTitle(this) } ?: "Standard"
+    } catch (_: Exception) {
+        "Standard"
+    }
+
+    private fun pickSound() {
+        val i = Intent(RingtoneManager.ACTION_RINGTONE_PICKER)
+            .putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_ALARM)
+            .putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, "Weckton")
+            .putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
+            .putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
+            .putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, soundUri())
+        try {
+            startActivityForResult(i, 7)
+        } catch (_: Exception) {
+            Phone.toast(this, "Tonauswahl nicht verfügbar")
         }
     }
 
-    private fun column(value: String, label: String, up: () -> Unit, down: () -> Unit) = Ui.col(this).apply {
-        gravity = Gravity.CENTER_HORIZONTAL
-        addView(Ui.tile(this@AlarmEditActivity, R.drawable.ic_arrow_up, "", C.GREY, showLabel = false) { up(); build() }.view,
-            Ui.lp(MATCH, dp(96), 0f, dp(4)))
-        addView(Ui.text(this@AlarmEditActivity, value, 84f, bold = true).apply {
-            gravity = Gravity.CENTER
-            typeface = Typeface.DEFAULT_BOLD
-            includeFontPadding = false
-        }, Ui.lp())
-        addView(Ui.tile(this@AlarmEditActivity, R.drawable.ic_arrow_down, "", C.GREY, showLabel = false) { down(); build() }.view,
-            Ui.lp(MATCH, dp(96), 0f, dp(4)))
-        addView(Ui.text(this@AlarmEditActivity, label, 20f, C.MUTED).apply { gravity = Gravity.CENTER }, Ui.lp())
+    @Deprecated("Activity API")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != 7 || resultCode != RESULT_OK) return
+        @Suppress("DEPRECATION")
+        val uri = data?.getParcelableExtra<Uri>(RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
+        Store.setAlarmSound(this, uri?.toString())
+        choices.clear()
+        build()
     }
 }

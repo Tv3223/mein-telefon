@@ -51,6 +51,45 @@ object Store {
     fun seen(c: Context, thread: Long): Long = maxOf(p(c).getLong("seen_$thread", 0), installTime(c))
     fun setSeen(c: Context, thread: Long, t: Long) = p(c).edit().putLong("seen_$thread", t).apply()
 
+    // ---------- Aussehen ----------
+
+    /** Kacheln farbig gefüllt (mehr Kontrast) oder nur mit farbigem Rand. */
+    fun filled(c: Context) = p(c).getBoolean("filled", true)
+    fun setFilled(c: Context, b: Boolean) = p(c).edit().putBoolean("filled", b).apply()
+
+    /** Welche Wecker-App sich öffnet ("" = eigener Wecker, sonst "paket/klasse"). */
+    fun alarmApp(c: Context) = p(c).getString("alarmApp", "") ?: ""
+    fun setAlarmApp(c: Context, v: String) = p(c).edit().putString("alarmApp", v).apply()
+
+    // ---------- Startseite (Seite 1) ----------
+
+    /** Eingebaute Funktionen, die auf eine Kachel gelegt werden können: Schlüssel → Name. */
+    val FUNCTIONS = linkedMapOf(
+        "phone" to "Telefon", "sms" to "Nachrichten", "camera" to "Kamera", "gallery" to "Fotos",
+        "alarm" to "Wecker", "apps" to "Apps", "weather" to "Wetter", "calc" to "Rechner", "contacts" to "Kontakte",
+    )
+    private val DEFAULT_MAIN = listOf("phone", "sms", "camera", "gallery", "alarm", "apps")
+
+    fun mainTiles(c: Context): MutableList<PageTile> {
+        val s = p(c).getString("main", null)
+            ?: return DEFAULT_MAIN.map { PageTile("fn", FUNCTIONS[it]!!, cls = it) }.toMutableList()
+        val arr = JSONArray(s)
+        return MutableList(arr.length()) { tileFrom(arr.getJSONObject(it)) }
+    }
+
+    fun saveMainTiles(c: Context, l: List<PageTile>) {
+        val arr = JSONArray(); l.forEach { arr.put(tileJson(it)) }
+        p(c).edit().putString("main", arr.toString()).apply()
+    }
+
+    fun resetMainTiles(c: Context) = p(c).edit().remove("main").apply()
+
+    private fun tileFrom(o: JSONObject) =
+        PageTile(o.getString("t"), o.optString("l"), o.optString("p"), o.optString("c"), o.optString("n"))
+
+    private fun tileJson(it: PageTile) =
+        JSONObject().put("t", it.type).put("l", it.label).put("p", it.pkg).put("c", it.cls).put("n", it.number)
+
     // ---------- Seiten ----------
 
     fun pages(c: Context): MutableList<MutableList<PageTile>> {
@@ -101,6 +140,10 @@ object Store {
         }
         p(c).edit().putString("alarms", arr.toString()).apply()
     }
+
+    /** Eigener Weckton (null = Standard-Weckton des Handys). */
+    fun alarmSound(c: Context): String? = p(c).getString("alarmSound", null)
+    fun setAlarmSound(c: Context, uri: String?) = p(c).edit().putString("alarmSound", uri).apply()
 
     fun newAlarmId(c: Context): Int = (alarms(c).maxOfOrNull { it.id } ?: 0) + 1
 }

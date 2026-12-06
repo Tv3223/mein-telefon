@@ -137,6 +137,7 @@ class MainActivity : BaseActivity() {
         val specs = if (page == 0) mainTiles() else pageTiles(page - 1)
         val grid = Ui.col(this)
         val labels = Store.showLabels(this)
+        val filled = Store.filled(this)
         for (row in 0 until 3) {
             val r = Ui.row(this)
             for (col in 0 until 2) {
@@ -144,7 +145,7 @@ class MainActivity : BaseActivity() {
                 if (s == null) {
                     r.addView(View(this), Ui.lp(0, MATCH, 1f, dp(5)))
                 } else {
-                    val t = Ui.tile(this, s.icon, s.label, s.color, s.drawable, labels, onClick = s.action)
+                    val t = Ui.tile(this, s.icon, s.label, s.color, s.drawable, labels, filled = filled, onClick = s.action)
                     if (s.alert) anims += Ui.blink(t)
                     r.addView(t.view, Ui.lp(0, MATCH, 1f, dp(5)))
                 }
@@ -157,8 +158,8 @@ class MainActivity : BaseActivity() {
         val n = pageCount()
         if (n > 1) {
             val nav = Ui.row(this).apply { gravity = Gravity.CENTER_VERTICAL }
-            val prev = Ui.tile(this, R.drawable.ic_arrow_left, "", if (page > 0) C.GREY else C.CARD, showLabel = false) { go(page - 1) }
-            val next = Ui.tile(this, R.drawable.ic_arrow_right, "", if (page < n - 1) C.GREY else C.CARD, showLabel = false) { go(page + 1) }
+            val prev = Ui.tile(this, R.drawable.ic_arrow_left, "", if (page > 0) C.GREY else C.CARD, showLabel = false, filled = filled && page > 0) { go(page - 1) }
+            val next = Ui.tile(this, R.drawable.ic_arrow_right, "", if (page < n - 1) C.GREY else C.CARD, showLabel = false, filled = filled && page < n - 1) { go(page + 1) }
             if (page < n - 1 && (page + 1 until n).any { p -> pageHasAlert(p) }) anims += Ui.blink(next)
             if (page > 0 && (0 until page).any { p -> pageHasAlert(p) }) anims += Ui.blink(prev)
             nav.addView(prev.view, Ui.lp(0, dp(70), 1f, dp(5)))
@@ -176,7 +177,7 @@ class MainActivity : BaseActivity() {
      */
     private fun header(): View {
         val box = Ui.card(this, C.GREY).apply {
-            setOnClickListener { open(AlarmsActivity::class.java) }
+            setOnClickListener { openAlarm() }
             setOnLongClickListener { open(SettingsActivity::class.java); true }
             contentDescription = "Wecker öffnen"
         }
@@ -184,19 +185,29 @@ class MainActivity : BaseActivity() {
         val top = Ui.row(this).apply { gravity = Gravity.CENTER_VERTICAL }
         battery = BatteryView(this).also {
             it.update(batteryIntent)
-            top.addView(it, Ui.lp(dp(150), dp(50)))
+            top.addView(it, Ui.lp(dp(128), dp(50)))
         }
         signal = SignalView(this).also {
             it.update()
-            top.addView(it, Ui.lp(dp(52), dp(38)).apply { leftMargin = dp(18) })
+            top.addView(it, Ui.lp(dp(44), dp(36)).apply { leftMargin = dp(12) })
         }
-        weatherView = Ui.text(this, Weather.text(this) ?: "", 28f, bold = true).apply {
-            gravity = Gravity.END
+        // Glocke, wenn irgendein Wecker gestellt ist (auch in einer anderen Wecker-App)
+        if (getSystemService(android.app.AlarmManager::class.java).nextAlarmClock != null) {
+            top.addView(android.widget.ImageView(this).apply {
+                setImageResource(R.drawable.ic_alarm)
+                imageTintList = android.content.res.ColorStateList.valueOf(C.YELLOW)
+            }, Ui.lp(dp(38), dp(38)).apply { leftMargin = dp(8) })
+        }
+        weatherView = Ui.text(this, Weather.temp(this) ?: "", 40f, bold = true).apply {
+            gravity = Gravity.END or Gravity.CENTER_VERTICAL
             maxLines = 1
+            includeFontPadding = false
+            // Schrift wird kleiner, wenn der Platz nicht reicht – statt abgeschnitten zu werden
+            setAutoSizeTextTypeUniformWithConfiguration(14, 48, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
             // Temperatur antippen = Wetter-App
             setOnClickListener { open(WeatherActivity::class.java) }
         }
-        top.addView(weatherView, Ui.lp(0, WRAP, 1f))
+        top.addView(weatherView, Ui.lp(0, dp(56), 1f).apply { leftMargin = dp(6) })
         box.addView(top, Ui.lp())
 
         val bottom = Ui.row(this).apply { gravity = Gravity.CENTER_VERTICAL }
@@ -214,13 +225,6 @@ class MainActivity : BaseActivity() {
             maxLines = 1
         })
         bottom.addView(dates, Ui.lp(0, WRAP, 1f))
-        val anyAlarm = Store.alarms(this).any { it.enabled }
-        if (anyAlarm) {
-            bottom.addView(android.widget.ImageView(this).apply {
-                setImageResource(R.drawable.ic_alarm)
-                imageTintList = android.content.res.ColorStateList.valueOf(C.YELLOW)
-            }, Ui.lp(dp(40), dp(40)).apply { rightMargin = dp(6) })
-        }
         bottom.addView(TextClock(this).apply {
             format24Hour = "HH:mm"; format12Hour = "HH:mm"
             setTextColor(C.TEXT); size(46f); typeface = Typeface.DEFAULT_BOLD
@@ -229,54 +233,79 @@ class MainActivity : BaseActivity() {
         })
         box.addView(bottom, Ui.lp().apply { topMargin = dp(6) })
 
-        Weather.refresh(this) { weatherView?.text = Weather.text(this) ?: "" }
+        Weather.refresh(this) { weatherView?.text = Weather.temp(this) ?: "" }
         return box
     }
 
-    private fun pageHasAlert(p: Int) = (if (p == 0) mainTiles() else pageTiles(p - 1)).any { it.alert }
+    private fun pageHasAlert(p: Int) = (if (p == 0) mainTiles() else pageTiles(p - 1)).any { it?.alert == true }
 
-    private fun mainTiles(): List<Spec> {
-        val missed = CallLogs.missed(this)
+    private fun mainTiles(): List<Spec?> = Store.mainTiles(this).map { specFor(it) }
+
+    private fun pageTiles(i: Int): List<Spec?> = (Store.pages(this).getOrNull(i) ?: emptyList()).map { specFor(it) }
+
+    /** Eine Kachel: eingebaute Funktion, App oder Kontakt. */
+    private fun specFor(t: PageTile): Spec? {
+        if (t.type == "fn") return fnSpec(t.cls)
+        if (t.type == "empty") return null
+        val own = if (t.type == "app" && t.pkg == packageName) AppsActivity.iconFor(t.cls) else null
+        return if (own != null) {
+            Spec(own, t.label, if (own == R.drawable.ic_weather) C.BLUE else C.ORANGE, false) {
+                startActivity(Intent().setClassName(this, t.cls))
+            }
+        } else if (t.type == "app") {
+            val icon = try {
+                packageManager.getActivityIcon(ComponentName(t.pkg, t.cls))
+            } catch (_: Exception) {
+                null
+            }
+            Spec(R.drawable.ic_apps, t.label, C.CARD, t.pkg in NotifState.packages, icon) { launch(t) }
+        } else {
+            Spec(R.drawable.ic_person, t.label, C.TEAL, false) { Phone.call(this, t.number) }
+        }
+    }
+
+    private fun fnSpec(key: String): Spec? {
         val smsApp = Telephony.Sms.getDefaultSmsPackage(this)
-        val newSms = unreadSms() > 0 || (smsApp != null && smsApp in NotifState.packages)
-        return listOf(
-            Spec(R.drawable.ic_phone, "Telefon", C.GREEN, missed > 0) { open(PhoneHubActivity::class.java) },
-            Spec(R.drawable.ic_message, "Nachrichten", C.BLUE, newSms) { open(MessagesActivity::class.java) },
-            Spec(R.drawable.ic_camera, "Kamera", C.ORANGE, false) { openCamera() },
-            Spec(R.drawable.ic_gallery, "Fotos", C.TEAL, false) { openGallery() },
-            Spec(R.drawable.ic_alarm, "Wecker", C.PURPLE, false) { open(AlarmsActivity::class.java) },
+        val label = Store.FUNCTIONS[key] ?: return null
+        return when (key) {
+            "phone" -> Spec(R.drawable.ic_phone, label, C.GREEN, CallLogs.missed(this) > 0) { open(PhoneHubActivity::class.java) }
+            "sms" -> Spec(R.drawable.ic_message, label, C.BLUE,
+                unreadSms() > 0 || (smsApp != null && smsApp in NotifState.packages)) { open(MessagesActivity::class.java) }
+            "camera" -> Spec(R.drawable.ic_camera, label, C.ORANGE, false) { openCamera() }
+            "gallery" -> Spec(R.drawable.ic_gallery, label, C.TEAL, false) { openGallery() }
+            "alarm" -> Spec(R.drawable.ic_alarm, label, C.PURPLE, false) { openAlarm() }
             // Apps blinkt, solange eine andere App (z. B. WhatsApp) eine ungelesene Nachricht oben hat
-            Spec(R.drawable.ic_apps, "Apps", C.GREY, otherAppAlert(smsApp)) { open(AppsActivity::class.java) },
-        )
+            "apps" -> Spec(R.drawable.ic_apps, label, C.GREY, otherAppAlert(smsApp)) { open(AppsActivity::class.java) }
+            "weather" -> Spec(R.drawable.ic_weather, label, C.BLUE, false) { open(WeatherActivity::class.java) }
+            "calc" -> Spec(R.drawable.ic_calc, label, C.ORANGE, false) { open(CalcActivity::class.java) }
+            "contacts" -> Spec(R.drawable.ic_person, label, C.TEAL, false) { open(ContactsActivity::class.java) }
+            else -> null
+        }
     }
 
     private fun otherAppAlert(smsApp: String?): Boolean {
-        val onPages = Store.pages(this).flatten().map { it.pkg }.toSet()
+        val onPages = (Store.pages(this).flatten() + Store.mainTiles(this)).map { it.pkg }.toSet()
         val dialer = getSystemService(android.telecom.TelecomManager::class.java).defaultDialerPackage
         return NotifState.important.any { it != smsApp && it != dialer && it !in onPages && it != "com.android.server.telecom" }
     }
 
-    private fun pageTiles(i: Int): List<Spec> {
-        val tiles = Store.pages(this).getOrNull(i) ?: return emptyList()
-        return tiles.map { t ->
-            val own = if (t.type == "app" && t.pkg == packageName) AppsActivity.iconFor(t.cls) else null
-            if (own != null) {
-                Spec(own, t.label, if (own == R.drawable.ic_weather) C.BLUE else C.ORANGE, false) {
-                    startActivity(Intent().setClassName(this, t.cls))
-                }
-            } else if (t.type == "app") {
-                val icon = try {
-                    packageManager.getActivityIcon(ComponentName(t.pkg, t.cls))
-                } catch (_: Exception) {
-                    null
-                }
-                Spec(R.drawable.ic_apps, t.label, C.CARD, t.pkg in NotifState.packages, icon) { launch(t) }
-            } else {
-                Spec(R.drawable.ic_person, t.label, C.TEAL, false) { Phone.call(this, t.number) }
+    /** Wecker öffnen: eigener Wecker oder die in den Einstellungen gewählte App (z. B. BIG Alarm). */
+    private fun openAlarm() {
+        val app = Store.alarmApp(this)
+        if (app.contains("/")) {
+            val (pkg, cls) = app.split("/", limit = 2)
+            try {
+                startActivity(
+                    Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                        .setComponent(ComponentName(pkg, cls)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+                return
+            } catch (_: Exception) {
+                Phone.toast(this, "Wecker-App nicht gefunden – eigener Wecker wird geöffnet.")
             }
         }
+        open(AlarmsActivity::class.java)
     }
-
     private fun launch(t: PageTile) {
         try {
             startActivity(
@@ -296,7 +325,10 @@ class MainActivity : BaseActivity() {
         }
     }
 
-    private fun openGallery() {
+    private fun openGallery() = open(GalleryActivity::class.java)
+
+    @Suppress("unused")
+    private fun openSystemGallery() {
         try {
             startActivity(Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_GALLERY))
         } catch (_: Exception) {

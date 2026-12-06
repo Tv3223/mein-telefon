@@ -18,8 +18,8 @@ android {
         applicationId = "de.meintelefon.app"
         minSdk = 30
         targetSdk = 36
-        versionCode = 2
-        versionName = "1.2"
+        versionCode = 3
+        versionName = "1.3"
     }
 
     signingConfigs {
