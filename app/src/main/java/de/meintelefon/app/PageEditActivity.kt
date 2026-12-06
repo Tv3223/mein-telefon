@@ -64,6 +64,7 @@ class PageEditActivity : BaseActivity() {
         "weather" -> R.drawable.ic_weather
         "calc" -> R.drawable.ic_calc
         "contacts" -> R.drawable.ic_person
+        "notes" -> R.drawable.ic_note
         else -> R.drawable.ic_apps
     }
 
@@ -73,6 +74,7 @@ class PageEditActivity : BaseActivity() {
         "camera", "calc" -> C.ORANGE
         "gallery", "contacts" -> C.TEAL
         "alarm" -> C.PURPLE
+        "notes" -> C.YELLOW
         else -> C.GREY
     }
 

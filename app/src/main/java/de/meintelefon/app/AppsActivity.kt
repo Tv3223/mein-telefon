@@ -17,6 +17,7 @@ class AppsActivity : BaseActivity() {
         val BUILT_IN = listOf(
             Triple("Wetter", R.drawable.ic_weather, WeatherActivity::class.java),
             Triple("Rechner", R.drawable.ic_calc, CalcActivity::class.java),
+            Triple("Notizen", R.drawable.ic_note, NotesActivity::class.java),
         )
 
         fun iconFor(cls: String) = BUILT_IN.firstOrNull { it.third.name == cls }?.second
@@ -73,7 +74,7 @@ class AppsActivity : BaseActivity() {
 
         // Eigene große Apps
         BUILT_IN.forEach { (label, icon, cls) ->
-            val color = if (icon == R.drawable.ic_weather) C.BLUE else C.ORANGE
+            val color = when (icon) { R.drawable.ic_weather -> C.BLUE; R.drawable.ic_note -> C.YELLOW; else -> C.ORANGE }
             add(Ui.iconButton(this, icon, label, color, 26f) {
                 if (pick) {
                     setResult(RESULT_OK, Intent().putExtra("pkg", packageName).putExtra("cls", cls.name).putExtra("label", label))

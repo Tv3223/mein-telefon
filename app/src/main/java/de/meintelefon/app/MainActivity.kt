@@ -307,6 +307,7 @@ class MainActivity : BaseActivity() {
             "weather" -> Spec(R.drawable.ic_weather, label, C.BLUE, false) { open(WeatherActivity::class.java) }
             "calc" -> Spec(R.drawable.ic_calc, label, C.ORANGE, false) { open(CalcActivity::class.java) }
             "contacts" -> Spec(R.drawable.ic_person, label, C.TEAL, false) { open(ContactsActivity::class.java) }
+            "notes" -> Spec(R.drawable.ic_note, label, C.YELLOW, false) { open(NotesActivity::class.java) }
             else -> null
         }
     }

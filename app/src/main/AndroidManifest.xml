@@ -117,6 +117,8 @@
         <activity android:name=".ContactEditActivity" android:exported="false" android:windowSoftInputMode="adjustResize|stateVisible" />
         <activity android:name=".AlarmsActivity" android:exported="false" />
         <activity android:name=".GalleryActivity" android:exported="false" />
+        <activity android:name=".NotesActivity" android:exported="false" />
+        <activity android:name=".NoteEditActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
         <activity android:name=".PhotoActivity" android:exported="false" />
         <activity android:name=".SettingsActivity" android:exported="false" />
         <activity android:name=".PageEditActivity" android:exported="false" />

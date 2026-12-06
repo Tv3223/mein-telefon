@@ -77,7 +77,7 @@ object Store {
     /** Eingebaute Funktionen, die auf eine Kachel gelegt werden können: Schlüssel → Name. */
     val FUNCTIONS = linkedMapOf(
         "phone" to "Telefon", "sms" to "Nachrichten", "camera" to "Kamera", "gallery" to "Fotos",
-        "alarm" to "Wecker", "apps" to "Apps", "weather" to "Wetter", "calc" to "Rechner", "contacts" to "Kontakte",
+        "alarm" to "Wecker", "apps" to "Apps", "weather" to "Wetter", "calc" to "Rechner", "contacts" to "Kontakte", "notes" to "Notizen",
     )
     private val DEFAULT_MAIN = listOf("phone", "sms", "camera", "gallery", "alarm", "apps")
 
