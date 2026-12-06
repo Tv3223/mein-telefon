@@ -244,17 +244,13 @@ class PhotoActivity : BaseActivity() {
             FrameLayout.LayoutParams(MATCH, MATCH))
         body.addView(stage, Ui.lp(MATCH, 0, 1f))
 
-        if (!item.video) add(Ui.text(this, "Mit zwei Fingern vergrößern · Wischen = nächstes", 18f, C.MUTED).apply { gravity = Gravity.CENTER })
-
-        val nav = Ui.row(this)
-        nav.addView(Ui.tile(this, R.drawable.ic_arrow_left, "Zurück", C.TEAL, labelSp = 22f) { go(-1) }.view, Ui.lp(0, MATCH, 1f, dp(4)))
+        // Keine Pfeile mehr: Blättern durch Wischen, damit das Foto so groß wie möglich ist.
+        // Nur bei Videos unten ein großer Knopf zum Abspielen / Anhalten.
         if (item.video) {
             val b = Ui.button(this, "", C.GREEN, 30f) { togglePlay() }.apply { minHeight = 0 }
             playBtn = b
-            nav.addView(b, Ui.lp(0, MATCH, 1.3f, dp(4)))
+            body.addView(b, Ui.lp(MATCH, dp(100), 0f, dp(4)))
         }
-        nav.addView(Ui.tile(this, R.drawable.ic_arrow_right, "Weiter", C.TEAL, labelSp = 22f) { go(1) }.view, Ui.lp(0, MATCH, 1f, dp(4)))
-        body.addView(nav, Ui.lp(MATCH, dp(120)))
 
         if (item.video) updatePlay() else show(item)
     }
